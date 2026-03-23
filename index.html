@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>physical-03-02-color-tracking</title>
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #111;
+      color: #fff;
+      font-family: "Microsoft JhengHei", "Noto Sans TC", Arial, sans-serif;
+    }
+
+    .stage {
+      position: relative;
+      width: 640px;
+      height: 480px;
+    }
+
+    canvas {
+      display: block;
+      width: 640px;
+      height: 480px;
+      background: #000;
+    }
+
+    video {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="camera" autoplay playsinline muted></video>
+    <canvas id="view" width="640" height="480"></canvas>
+  </div> <script>
+    const video = document.getElementById("camera");
+    const canvas = document.getElementById("view");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    const canvasWidth = 640;
+    const canvasHeight = 480;
+
+    // ROI：左側感應區
+    const roi = { x: 50, y: 150, width: 100, height: 100 };
+
+    // 目標顏色：紅色 (255, 0, 0)
+    const targetColor = { r: 255, g: 0, b: 0 };
+    const distanceThreshold = 100; // 距離閾值 <= 100 以內算紅色
+    const triggerRatioThreshold = 0.1; // ROI 內紅色比例 > 10% 觸發
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: canvasWidth, height: canvasHeight },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        requestAnimationFrame(drawLoop);
+      } catch (error) {
+        ctx.fillStyle = "#111";
+        ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+        ctx.fillStyle = "#ff6666";
+        ctx.font = "bold 24px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("無法啟動攝影機，請檢查權限。", canvasWidth / 2, canvasHeight / 2);
+        console.error("Camera access failed:", error);
+      }
+    }
+
+    function isRedPixel(r, g, b) {
+      // 歐幾里得距離：
+      // Distance = sqrt((R - tR)^2 + (G - tG)^2 + (B - tB)^2)
+      const distance = Math.sqrt(
+        (r - targetColor.r) ** 2 +
+        (g - targetColor.g) ** 2 +
+             (b - targetColor.b) ** 2
+      );
+      return distance <= distanceThreshold;
+    }
+
+    function detectTriggerInRoi() {
+      const roiImage = ctx.getImageData(roi.x, roi.y, roi.width, roi.height);
+      const pixels = roiImage.data;
+
+      let redCount = 0;
+      const totalPixels = roi.width * roi.height;
+
+      for (let y = 0; y < roi.height; y += 1) {
+        for (let x = 0; x < roi.width; x += 1) {
+          // Index = (y * width + x) * 4
+          const index = (y * roi.width + x) * 4;
+          const r = pixels[index];
+          const g = pixels[index + 1];
+          const b = pixels[index + 2];
+
+          if (isRedPixel(r, g, b)) redCount += 1;
+        }
+      } const redRatio = redCount / totalPixels;
+      return redRatio > triggerRatioThreshold;
+    }
+
+    function drawOverlay(triggered) {
+      // 畫面中心提示
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      ctx.font = "bold 28px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("請拿紅色物體靠近左側感應區", canvasWidth / 2, canvasHeight / 2);
+
+      // ROI 邊框（觸發時變紅）
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = triggered ? "#ff0000" : "#ffffff";
+      ctx.strokeRect(roi.x, roi.y, roi.width, roi.height);
+
+      // 觸發提示（紅色粗體字）
+      if (triggered) {
+        ctx.fillStyle = "#ff0000";
+        ctx.font = "bold 40px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("按鈕已觸發 (開/關)", canvasWidth / 2, 70);
+      }
+    }
+
+    function drawLoop() {
+      ctx.drawImage(video, 0, 0, canvasWidth, canvasHeight);
+      const triggered = detectTriggerInRoi();
+      drawOverlay(triggered);
+      requestAnimationFrame(drawLoop);
+    }
+
+    startCamera();
+  </script>
+</body>
+</html>
